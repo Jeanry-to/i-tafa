@@ -1,4 +1,4 @@
-'use client'
+﻿'use client'
 
 import { useEffect, useState } from 'react'
 import {
@@ -31,6 +31,7 @@ import { ClientManagement } from '@/components/admin/client-management'
 import { AnnouncementsFeed } from '@/components/announcements-feed'
 import { ChatView } from '@/components/chat/chat-view'
 import { ProfileForm } from '@/components/client/profile-form'
+import { ShopInbox } from '@/components/client/shop-inbox'
 
 import {
   DashboardShell,
@@ -52,7 +53,7 @@ import {
   getCurrentProfile,
   getUnreadCountForClient,
   isClientSuspended,
-  ownsShop,
+  getOwnedShopId,
   signOut,
   generateAutoReply,
   type Announcement,
@@ -73,13 +74,13 @@ const baseNav: Omit<NavItem, 'badge'>[] = [
   { id: 'messages', label: 'Messages', icon: MessageCircle },
   { id: 'paiement', label: 'Paiement', icon: CreditCard },
   { id: 'boutique', label: 'Ma boutique', icon: Building2 },
-  { id: 'parametres', label: 'Paramètres', icon: Settings },
+  { id: 'parametres', label: 'ParamÃ¨tres', icon: Settings },
   { id: 'tutoriel', label: 'Tutoriel', icon: BookOpen },
   { id: 'profil', label: 'Mon profil', icon: UserRound },
 ]
 
 // Menus de gestion de boutique : visibles seulement pour un compte
-// qui possède une boutique (sinon les données ne sont pas les siennes).
+// qui possÃ¨de une boutique (sinon les donnÃ©es ne sont pas les siennes).
 const shopOnlyIds = [
   'clients',
   'produits',
@@ -125,6 +126,8 @@ export function ClientDashboard() {
   const [unreadCount, setUnreadCount] = useState(0)
 
   const [hasShop, setHasShop] = useState(false)
+  const [ownedShopId, setOwnedShopId] = useState<string | null>(null)
+  const [messagesTab, setMessagesTab] = useState<'marketplace' | 'admin'>('marketplace')
 
   // ====================================================
   // THEME
@@ -148,10 +151,10 @@ export function ClientDashboard() {
           return
         }
 
-        const [clientRow, announcementRows, shopOwner] = await Promise.all([
+        const [clientRow, announcementRows, shopId] = await Promise.all([
           getClientForProfile(currentProfile.id),
           getAnnouncements(),
-          ownsShop(),
+          getOwnedShopId(),
         ])
 
         if (clientRow && isClientSuspended(clientRow)) {
@@ -165,7 +168,8 @@ export function ClientDashboard() {
 
         setProfile(currentProfile)
         setClient(clientRow)
-        setHasShop(shopOwner)
+        setOwnedShopId(shopId)
+        setHasShop(Boolean(shopId))
         setAnnouncements(announcementRows)
 
         if (clientRow) {
@@ -318,13 +322,13 @@ export function ClientDashboard() {
 
           <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
             {suspendedClient.suspensionReason ||
-              'Votre accès à i-tafa est actuellement suspendu.'}
+              'Votre accÃ¨s Ã  i-tafa est actuellement suspendu.'}
           </p>
 
           <p className="mt-2 text-sm text-muted-foreground">
             {until
-              ? `Fin prévue : ${until}`
-              : 'Aucune date de fin définie.'}
+              ? `Fin prÃ©vue : ${until}`
+              : 'Aucune date de fin dÃ©finie.'}
           </p>
 
           <p className="mt-4 text-sm text-muted-foreground">
@@ -355,7 +359,7 @@ export function ClientDashboard() {
   // TITRES
   // ====================================================
 
-  // Sécurité : un compte sans boutique ne peut pas ouvrir un menu de gestion
+  // SÃ©curitÃ© : un compte sans boutique ne peut pas ouvrir un menu de gestion
   const view = !hasShop && shopOnlyIds.includes(active) ? 'overview' : active
 
   const titles: Record<string, { title: string; subtitle: string }> = {
@@ -369,44 +373,44 @@ export function ClientDashboard() {
     },
     clients: {
       title: 'Clients',
-      subtitle: 'Gérez les clients de votre boutique.',
+      subtitle: 'GÃ©rez les clients de votre boutique.',
     },
     produits: {
       title: 'Produits & Services',
-      subtitle: 'Gérez les produits et services proposés par votre boutique.',
+      subtitle: 'GÃ©rez les produits et services proposÃ©s par votre boutique.',
     },
     connaissances: {
       title: 'Base de connaissances',
-      subtitle: 'Gérez les informations que votre Agent IA doit connaître.',
+      subtitle: 'GÃ©rez les informations que votre Agent IA doit connaÃ®tre.',
     },
     assistant: {
       title: 'Assistant IA',
       subtitle:
-        'Analysez vos données, ventes, marketing et prospection avec votre assistant IA Groq.',
+        'Analysez vos donnÃ©es, ventes, marketing et prospection avec votre assistant IA Groq.',
     },
     messages: {
       title: 'Messages',
-      subtitle: 'Discussion privée avec Admin.',
+      subtitle: 'Gérez vos conversations avec les acheteurs Marketplace et avec Admin i-tafa.',
     },
     paiement: {
       title: 'Paiement',
-      subtitle: 'Gérez vos moyens de paiement.',
+      subtitle: 'GÃ©rez vos moyens de paiement.',
     },
     boutique: {
       title: 'Ma boutique',
-      subtitle: 'Gérez les informations générales de votre entreprise.',
+      subtitle: 'GÃ©rez les informations gÃ©nÃ©rales de votre entreprise.',
     },
     parametres: {
-      title: 'Paramètres',
-      subtitle: 'Gérez les paramètres de votre espace entreprise.',
+      title: 'ParamÃ¨tres',
+      subtitle: 'GÃ©rez les paramÃ¨tres de votre espace entreprise.',
     },
     tutoriel: {
       title: 'Tutoriel',
-      subtitle: 'Découvrez comment utiliser i-tafa.',
+      subtitle: 'DÃ©couvrez comment utiliser i-tafa.',
     },
     profil: {
       title: 'Mon profil',
-      subtitle: 'Gérez vos informations et votre sécurité.',
+      subtitle: 'GÃ©rez vos informations et votre sÃ©curitÃ©.',
     },
   }
 
@@ -463,15 +467,52 @@ export function ClientDashboard() {
 
         {/* MESSAGES */}
         {view === 'messages' && (
-          <div className="h-[calc(100vh-13rem)]">
-            <ChatView
-              clientId={client.id}
-              currentUserId={profile.id}
-              headerName="Admin"
-              headerMeta="Administrateur i-tafa"
-              perspective="client"
-              onMessagesRead={() => setUnreadCount(0)}
-            />
+          <div className="space-y-4">
+            {ownedShopId && (
+              <div className="flex flex-wrap gap-2 border-b pb-3">
+                <button
+                  type="button"
+                  onClick={() => setMessagesTab('marketplace')}
+                  className={`rounded-lg px-4 py-2 text-sm font-medium ${
+                    messagesTab === 'marketplace'
+                      ? 'bg-primary text-primary-foreground'
+                      : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                  }`}
+                >
+                  Messages Marketplace
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setMessagesTab('admin')}
+                  className={`rounded-lg px-4 py-2 text-sm font-medium ${
+                    messagesTab === 'admin'
+                      ? 'bg-primary text-primary-foreground'
+                      : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                  }`}
+                >
+                  Messages Admin
+                </button>
+              </div>
+            )}
+
+            <div className="h-[calc(100vh-16rem)]">
+              {ownedShopId && messagesTab === 'marketplace' ? (
+                <ShopInbox
+                  shopId={ownedShopId}
+                  currentUserId={profile.id}
+                />
+              ) : (
+                <ChatView
+                  clientId={client.id}
+                  currentUserId={profile.id}
+                  headerName="Admin"
+                  headerMeta="Administrateur i-tafa"
+                  perspective="client"
+                  onMessagesRead={() => setUnreadCount(0)}
+                />
+              )}
+            </div>
           </div>
         )}
 
@@ -552,7 +593,7 @@ function BusinessAssistant({ clientId }: { clientId: string }) {
               </h2>
 
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                Utilisez votre assistant IA pour analyser vos données, vos
+                Utilisez votre assistant IA pour analyser vos donnÃ©es, vos
                 ventes, votre marketing et votre prospection.
               </p>
 
@@ -571,7 +612,7 @@ function BusinessAssistant({ clientId }: { clientId: string }) {
           type="button"
           onClick={() =>
             askAssistant(
-              'Analyse mes ventes et identifie les produits qui semblent les plus performants à partir des données disponibles.',
+              'Analyse mes ventes et identifie les produits qui semblent les plus performants Ã  partir des donnÃ©es disponibles.',
             )
           }
           disabled={loading}
@@ -586,7 +627,7 @@ function BusinessAssistant({ clientId }: { clientId: string }) {
               </h3>
 
               <p className="mt-1 text-sm text-muted-foreground">
-                Analysez vos données commerciales disponibles.
+                Analysez vos donnÃ©es commerciales disponibles.
               </p>
             </CardContent>
           </Card>
@@ -596,7 +637,7 @@ function BusinessAssistant({ clientId }: { clientId: string }) {
           type="button"
           onClick={() =>
             askAssistant(
-              'Propose-moi une stratégie de prospection adaptée à mon activité et aux informations disponibles dans ma boutique.',
+              'Propose-moi une stratÃ©gie de prospection adaptÃ©e Ã  mon activitÃ© et aux informations disponibles dans ma boutique.',
             )
           }
           disabled={loading}
@@ -609,7 +650,7 @@ function BusinessAssistant({ clientId }: { clientId: string }) {
               <h3 className="mt-3 font-display font-bold">Prospection</h3>
 
               <p className="mt-1 text-sm text-muted-foreground">
-                Développez votre prospection commerciale.
+                DÃ©veloppez votre prospection commerciale.
               </p>
             </CardContent>
           </Card>
@@ -619,7 +660,7 @@ function BusinessAssistant({ clientId }: { clientId: string }) {
           type="button"
           onClick={() =>
             askAssistant(
-              'Donne-moi des idées concrètes de marketing pour développer mon activité et attirer davantage de clients.',
+              'Donne-moi des idÃ©es concrÃ¨tes de marketing pour dÃ©velopper mon activitÃ© et attirer davantage de clients.',
             )
           }
           disabled={loading}
@@ -632,7 +673,7 @@ function BusinessAssistant({ clientId }: { clientId: string }) {
               <h3 className="mt-3 font-display font-bold">Marketing</h3>
 
               <p className="mt-1 text-sm text-muted-foreground">
-                Obtenez des idées pour développer votre activité.
+                Obtenez des idÃ©es pour dÃ©velopper votre activitÃ©.
               </p>
             </CardContent>
           </Card>
@@ -647,7 +688,7 @@ function BusinessAssistant({ clientId }: { clientId: string }) {
             <Bot className="size-5 text-primary" />
 
             <h2 className="font-display font-bold">
-              Poser une question à l&apos;IA
+              Poser une question Ã  l&apos;IA
             </h2>
           </div>
 
@@ -663,7 +704,7 @@ function BusinessAssistant({ clientId }: { clientId: string }) {
                 }
               }
             }}
-            placeholder="Exemple : analyse mes ventes, aide-moi à préparer une campagne marketing..."
+            placeholder="Exemple : analyse mes ventes, aide-moi Ã  prÃ©parer une campagne marketing..."
             disabled={loading}
             className="mt-4 min-h-32 w-full resize-y rounded-lg border bg-background p-3 text-sm outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-primary"
           />
@@ -683,7 +724,7 @@ function BusinessAssistant({ clientId }: { clientId: string }) {
               ) : (
                 <>
                   <Send className="size-4" />
-                  Envoyer à Groq
+                  Envoyer Ã  Groq
                 </>
               )}
             </button>
@@ -705,7 +746,7 @@ function BusinessAssistant({ clientId }: { clientId: string }) {
                 <Bot className="size-5 text-primary" />
 
                 <h3 className="font-display font-bold">
-                  Réponse de l&apos;Assistant IA
+                  RÃ©ponse de l&apos;Assistant IA
                 </h3>
               </div>
 
@@ -741,7 +782,7 @@ function Overview({
         <div>
           <div className="mb-3 flex items-center justify-between">
             <h2 className="font-display text-lg font-bold">
-              Dernières annonces
+              DerniÃ¨res annonces
             </h2>
           </div>
 
@@ -783,7 +824,7 @@ function Overview({
                 <h3 className="font-display font-bold">Assistant IA</h3>
 
                 <p className="text-xs text-muted-foreground">
-                  Propulsé par Groq
+                  PropulsÃ© par Groq
                 </p>
               </div>
             </div>
@@ -811,7 +852,7 @@ function Overview({
             <h3 className="font-display font-bold">Besoin d&apos;aide ?</h3>
 
             <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-              Contactez Admin directement dans votre discussion privée.
+              Contactez Admin directement dans votre discussion privÃ©e.
             </p>
 
             <button
@@ -832,7 +873,7 @@ function Overview({
             <p className="font-semibold">Statut du compte</p>
 
             <div className="flex items-center justify-between">
-              <span className="text-muted-foreground">Accès</span>
+              <span className="text-muted-foreground">AccÃ¨s</span>
 
               <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary">
                 Actif
