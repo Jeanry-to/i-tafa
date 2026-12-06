@@ -1,4 +1,4 @@
-﻿'use client'
+'use client'
 
 import { useState, useEffect } from 'react'
 import {
@@ -205,7 +205,7 @@ export function AdminDashboard() {
 
         {active === 'messages' && (
           <AdminMessages
-            selectedClientId={selectedMessageClientId}
+            externalSelectedClientId={selectedMessageClientId}
             onSelectedClientChange={
               setSelectedMessageClientId
             }

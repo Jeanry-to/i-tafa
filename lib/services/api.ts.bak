@@ -1,4 +1,4 @@
-﻿import * as tus from 'tus-js-client'
+import * as tus from 'tus-js-client'
 import { supabase } from '@/lib/supabase'
 
 export type ClientStatus = 'actif' | 'suspendu' | 'en_attente'
@@ -30,6 +30,9 @@ export type Client = {
   suspensionReason?: string
   suspendedAt?: string
   suspendedUntil?: string
+  paymentMethod?: string
+  paymentRef?: string
+  amountPaid?: number
   socials: {
     facebook?: string
     whatsapp?: string
@@ -50,6 +53,7 @@ export type ChatMessage = {
   id: string
   clientId: string
   senderId: string
+  isAi?: boolean
   from: 'client' | 'admin'
   text?: string
   attachment?: Attachment
@@ -77,6 +81,9 @@ type ClientRow = {
   suspension_reason: string | null
   suspended_at: string | null
   suspended_until: string | null
+  payment_method?: string | null
+  payment_ref?: string | null
+  amount_paid?: number | null
   profiles: {
     id: string
     full_name: string
@@ -107,6 +114,7 @@ export type RealtimeMessage = {
   id: string
   client_id: string
   sender_id: string
+  is_ai?: boolean | null
   body: string | null
   sent_at: string
   read_at?: string | null
@@ -184,11 +192,14 @@ function mapClient(row: ClientRow): Client {
     unread: messages.filter(
       (message) =>
         !message.read_at &&
-        message.sender_id !== profile?.id,
+        message.sender_id === profile?.id,
     ).length,
     suspensionReason: row.suspension_reason ?? undefined,
     suspendedAt: row.suspended_at ?? undefined,
     suspendedUntil: row.suspended_until ?? undefined,
+    paymentMethod: row.payment_method ?? undefined,
+    paymentRef: row.payment_ref ?? undefined,
+    amountPaid: row.amount_paid ?? undefined,
     socials: {
       facebook: row.facebook_url ?? undefined,
       whatsapp: row.whatsapp_url ?? undefined,
@@ -252,6 +263,7 @@ export function mapMessage(
     id: row.id,
     clientId: row.client_id,
     senderId: row.sender_id,
+    isAi: row.is_ai === true,
 
     readAt: row.read_at ?? null,
 
@@ -336,6 +348,7 @@ export async function signUp(
   password: string,
   fullName: string,
   pseudo: string,
+  accountType: 'seller' | 'buyer' = 'seller',
 ) {
   const result = throwIfError(
     await supabase.auth.signUp({
@@ -379,7 +392,7 @@ export async function signUp(
       )
     }
 
-      if (!existingClient) {
+      if (!existingClient && accountType === 'seller') {
         const shopSlug = `${pseudo}-${Date.now().toString(36)}`
 
         const { data: newShop, error: shopInsertError } = await supabase
@@ -678,7 +691,7 @@ export async function getClients() {
     await supabase
       .from('clients')
       .select(
-        'id, profile_id, status, joined_at, facebook_url, whatsapp_url, instagram_url, suspension_reason, suspended_at, suspended_until, profiles!inner(id, full_name, email, phone, address), messages(body, sent_at, sender_id, read_at)',
+        'id, profile_id, status, joined_at, facebook_url, whatsapp_url, instagram_url, suspension_reason, suspended_at, suspended_until, payment_method, payment_ref, amount_paid, profiles!inner(id, full_name, email, phone, address), messages(body, sent_at, sender_id, read_at)',
       )
       .order('joined_at', { ascending: false }),
   ) as unknown as ClientRow[]
@@ -693,7 +706,7 @@ export async function getClientForProfile(
     await supabase
       .from('clients')
       .select(
-        'id, profile_id, status, joined_at, facebook_url, whatsapp_url, instagram_url, suspension_reason, suspended_at, suspended_until, profiles!inner(id, full_name, email, phone, address), messages(body, sent_at, sender_id, read_at)',
+        'id, profile_id, status, joined_at, facebook_url, whatsapp_url, instagram_url, suspension_reason, suspended_at, suspended_until, payment_method, payment_ref, amount_paid, profiles!inner(id, full_name, email, phone, address), messages(body, sent_at, sender_id, read_at)',
       )
       .eq('profile_id', profileId)
       .maybeSingle(),
@@ -894,6 +907,7 @@ export async function getMessages(
         id,
         client_id,
         sender_id,
+        is_ai,
         body,
         sent_at,
         read_at,
@@ -1024,6 +1038,7 @@ export async function sendMessage(values: {
         id,
         client_id,
         sender_id,
+        is_ai,
         body,
         sent_at,
         read_at,
@@ -1206,6 +1221,7 @@ export async function forwardMessage(
         id,
         client_id,
         sender_id,
+        is_ai,
         body,
         sent_at,
         read_at,
@@ -1336,7 +1352,7 @@ export async function deleteMessagesForEveryone(
       .from('messages')
       .update({
         deleted_for_everyone: true,
-        body: null,
+        body: 'Message supprimé',
         attachments: [],
         attachment_type: null,
         attachment_name: null,
@@ -1348,263 +1364,6 @@ export async function deleteMessagesForEveryone(
 }
 
 // Retire le message uniquement de la vue de currentUserId.
-// Modifier un message
-export async function editMessage(
-  messageId: string,
-  currentUserId: string,
-  newBody: string,
-) {
-  const body = newBody.trim()
-
-  if (!body) {
-    throw new Error('Le message ne peut pas être vide.')
-  }
-
-  const { data: message, error } = await supabase
-    .from('messages')
-    .select('id, sender_id, deleted_for_everyone')
-    .eq('id', messageId)
-    .single()
-
-  if (error) {
-    throw new Error(error.message)
-  }
-
-  if (!message) {
-    throw new Error('Message introuvable.')
-  }
-
-  if (message.sender_id !== currentUserId) {
-    throw new Error(
-      'Vous pouvez uniquement modifier vos propres messages.',
-    )
-  }
-
-  if (message.deleted_for_everyone) {
-    throw new Error('Ce message a déjà été supprimé.')
-  }
-
-  return throwIfError(
-    await supabase
-      .from('messages')
-      .update({
-        body,
-        edited_at: new Date().toISOString(),
-      })
-      .eq('id', messageId)
-      .eq('sender_id', currentUserId)
-      .select()
-      .single(),
-  )
-}
-
-// Transférer un message
-export async function forwardMessage(
-  messageId: string,
-  clientId: string,
-  senderId: string,
-  comment?: string,
-) {
-  const { data: source, error: sourceError } =
-    await supabase
-      .from('messages')
-      .select(`
-        id,
-        body,
-        attachments,
-        attachment_type,
-        attachment_name,
-        attachment_url,
-        deleted_for_everyone
-      `)
-      .eq('id', messageId)
-      .single()
-
-  if (sourceError) {
-    throw new Error(sourceError.message)
-  }
-
-  if (!source) {
-    throw new Error('Message introuvable.')
-  }
-
-  if (source.deleted_for_everyone) {
-    throw new Error(
-      'Impossible de transférer un message supprimé.',
-    )
-  }
-
-  const attachments = normalizeAttachments(
-    source.attachments,
-    legacyAttachment(
-      source.attachment_type,
-      source.attachment_name,
-      source.attachment_url,
-    ),
-  )
-
-  const firstAttachment = attachments[0] ?? null
-
-  const { data: client, error: clientError } =
-    await supabase
-      .from('clients')
-      .select('shop_id')
-      .eq('id', clientId)
-      .single()
-
-  if (clientError) {
-    throw new Error(clientError.message)
-  }
-
-  const row = throwIfError(
-    await supabase
-      .from('messages')
-      .insert({
-        shop_id: client.shop_id,
-        client_id: clientId,
-        sender_id: senderId,
-        body: source.body,
-        attachments,
-        attachment_type:
-          firstAttachment?.type ?? null,
-        attachment_name:
-          firstAttachment?.name ?? null,
-        attachment_url:
-          firstAttachment?.url ?? null,
-        forwarded_from_id: source.id,
-        forward_comment:
-          comment?.trim() || null,
-      })
-      .select(`
-        id,
-        client_id,
-        sender_id,
-        body,
-        sent_at,
-        read_at,
-        edited_at,
-        reply_to_id,
-        forwarded_from_id,
-        forward_comment,
-        reactions,
-        attachment_type,
-        attachment_name,
-        attachment_url,
-        attachments,
-        deleted_for_everyone,
-        deleted_for
-      `)
-      .single(),
-  ) as RealtimeMessage
-
-  return mapMessage(row, senderId)
-}
-
-// Ajouter ou retirer une réaction emoji
-export async function toggleMessageReaction(
-  messageId: string,
-  currentUserId: string,
-  emoji: string,
-) {
-  const { data: message, error } = await supabase
-    .from('messages')
-    .select('reactions')
-    .eq('id', messageId)
-    .single()
-
-  if (error) {
-    throw new Error(error.message)
-  }
-
-  const reactions: Record<string, string[]> =
-    message?.reactions ?? {}
-
-  const users = [
-    ...(reactions[emoji] ?? []),
-  ]
-
-  const index = users.indexOf(currentUserId)
-
-  if (index >= 0) {
-    users.splice(index, 1)
-  } else {
-    users.push(currentUserId)
-  }
-
-  if (users.length > 0) {
-    reactions[emoji] = users
-  } else {
-    delete reactions[emoji]
-  }
-
-  return throwIfError(
-    await supabase
-      .from('messages')
-      .update({
-        reactions,
-      })
-      .eq('id', messageId)
-      .select()
-      .single(),
-  )
-}
-
-// Supprimer plusieurs messages pour moi
-export async function deleteMessagesForMe(
-  messageIds: string[],
-  currentUserId: string,
-) {
-  const ids = [
-    ...new Set(
-      messageIds.filter(Boolean),
-    ),
-  ]
-
-  if (ids.length === 0) {
-    return
-  }
-
-  await Promise.all(
-    ids.map((messageId) =>
-      deleteMessageForMe(
-        messageId,
-        currentUserId,
-      ),
-    ),
-  )
-}
-
-
-// Supprimer plusieurs messages pour tout le monde
-export async function deleteMessagesForEveryone(
-  messageIds: string[],
-) {
-  const ids = [
-    ...new Set(
-      messageIds.filter(Boolean),
-    ),
-  ]
-
-  if (ids.length === 0) {
-    return
-  }
-
-  return throwIfError(
-    await supabase
-      .from('messages')
-      .update({
-        deleted_for_everyone: true,
-        body: null,
-        attachments: [],
-        attachment_type: null,
-        attachment_name: null,
-        attachment_url: null,
-      })
-      .in('id', ids)
-      .select(),
-  )
-}
-
 export async function deleteMessageForMe(
   messageId: string,
   currentUserId: string,
@@ -1652,7 +1411,7 @@ export async function deleteMessageForEveryone(
       .from('messages')
       .update({
         deleted_for_everyone: true,
-        body: null,
+        body: 'Message supprimé',
         attachments: [],
         attachment_type: null,
         attachment_name: null,
@@ -1968,6 +1727,7 @@ export async function getAllPaymentMethods() {
       .select(
         'id, type, label, account_details, instructions, active, sort_order',
       )
+      .eq('shop_id', await getCurrentShopId())
       .order('sort_order', {
         ascending: true,
       }),
@@ -2295,6 +2055,8 @@ export async function saveBusinessInfo(
   )
 }
 
+
+
 export type Product = {
   id: string
   name: string
@@ -2308,6 +2070,7 @@ export type Product = {
   discount: string
   orderConditions: string
   deliveryConditions: string
+  images: Attachment[]
 }
 
 type ProductRow = {
@@ -2323,33 +2086,29 @@ type ProductRow = {
   discount: string | null
   order_conditions: string | null
   delivery_conditions: string | null
+  images?: Attachment[] | null
 }
 
-function mapProduct(
-  row: ProductRow,
-): Product {
+function mapProduct(row: ProductRow): Product {
   return {
     id: row.id,
     name: row.name,
-    description:
-      row.description ?? '',
+    description: row.description ?? '',
     price: row.price,
-    currency:
-      row.currency ?? 'MGA',
+    currency: row.currency ?? 'MGA',
     available: row.available,
-    features:
-      row.features ?? '',
-    conditions:
-      row.conditions ?? '',
-    promotion:
-      row.promotion ?? '',
-    discount:
-      row.discount ?? '',
-    orderConditions:
-      row.order_conditions ?? '',
-    deliveryConditions:
-      row.delivery_conditions ?? '',
+    features: row.features ?? '',
+    conditions: row.conditions ?? '',
+    promotion: row.promotion ?? '',
+    discount: row.discount ?? '',
+    orderConditions: row.order_conditions ?? '',
+    deliveryConditions: row.delivery_conditions ?? '',
+    images: Array.isArray(row.images) ? row.images : [],
   }
+}
+
+type ProductInput = Omit<Product, 'id' | 'images'> & {
+  images?: Attachment[]
 }
 
 export async function getProducts() {
@@ -2357,43 +2116,31 @@ export async function getProducts() {
     await supabase
       .from('products')
       .select('*')
-      .order('sort_order', {
-        ascending: true,
-      }),
+      .eq('shop_id', await getCurrentShopId())
+      .order('sort_order', { ascending: true }),
   ) as ProductRow[]
 
   return data.map(mapProduct)
 }
 
-export async function createProduct(
-  values: Omit<Product, 'id'>,
-) {
+export async function createProduct(values: ProductInput) {
   const row = throwIfError(
     await supabase
       .from('products')
       .insert({
-        shop_id:
-          await getCurrentShopId(),
+        shop_id: await getCurrentShopId(),
         name: values.name,
-        description:
-          values.description,
+        description: values.description,
         price: values.price,
-        currency:
-          values.currency,
-        available:
-          values.available,
-        features:
-          values.features,
-        conditions:
-          values.conditions,
-        promotion:
-          values.promotion,
-        discount:
-          values.discount,
-        order_conditions:
-          values.orderConditions,
-        delivery_conditions:
-          values.deliveryConditions,
+        currency: values.currency,
+        available: values.available,
+        features: values.features,
+        conditions: values.conditions,
+        promotion: values.promotion,
+        discount: values.discount,
+        order_conditions: values.orderConditions,
+        delivery_conditions: values.deliveryConditions,
+        images: values.images ?? [],
       })
       .select()
       .single(),
@@ -2404,94 +2151,29 @@ export async function createProduct(
 
 export async function updateProduct(
   id: string,
-  values: Partial<
-    Omit<Product, 'id'>
-  >,
+  values: Partial<Omit<Product, 'id'>>,
 ) {
-  const payload: Record<
-    string,
-    unknown
-  > = {}
+  const payload: Record<string, unknown> = {}
 
-  if (values.name !== undefined) {
-    payload.name = values.name
-  }
-
-  if (
-    values.description !==
-    undefined
-  ) {
-    payload.description =
-      values.description
-  }
-
-  if (values.price !== undefined) {
-    payload.price = values.price
-  }
-
-  if (
-    values.currency !== undefined
-  ) {
-    payload.currency =
-      values.currency
-  }
-
-  if (
-    values.available !== undefined
-  ) {
-    payload.available =
-      values.available
-  }
-
-  if (
-    values.features !== undefined
-  ) {
-    payload.features =
-      values.features
-  }
-
-  if (
-    values.conditions !== undefined
-  ) {
-    payload.conditions =
-      values.conditions
-  }
-
-  if (
-    values.promotion !== undefined
-  ) {
-    payload.promotion =
-      values.promotion
-  }
-
-  if (
-    values.discount !== undefined
-  ) {
-    payload.discount =
-      values.discount
-  }
-
-  if (
-    values.orderConditions !==
-    undefined
-  ) {
-    payload.order_conditions =
-      values.orderConditions
-  }
-
-  if (
-    values.deliveryConditions !==
-    undefined
-  ) {
-    payload.delivery_conditions =
-      values.deliveryConditions
-  }
+  if (values.name !== undefined) payload.name = values.name
+  if (values.description !== undefined) payload.description = values.description
+  if (values.price !== undefined) payload.price = values.price
+  if (values.currency !== undefined) payload.currency = values.currency
+  if (values.available !== undefined) payload.available = values.available
+  if (values.features !== undefined) payload.features = values.features
+  if (values.conditions !== undefined) payload.conditions = values.conditions
+  if (values.promotion !== undefined) payload.promotion = values.promotion
+  if (values.discount !== undefined) payload.discount = values.discount
+  if (values.orderConditions !== undefined) payload.order_conditions = values.orderConditions
+  if (values.deliveryConditions !== undefined) payload.delivery_conditions = values.deliveryConditions
+  if (values.images !== undefined) payload.images = values.images
 
   const row = throwIfError(
     await supabase
       .from('products')
       .update(payload)
       .eq('id', id)
+      .eq('shop_id', await getCurrentShopId())
       .select()
       .single(),
   ) as ProductRow
@@ -2499,15 +2181,99 @@ export async function updateProduct(
   return mapProduct(row)
 }
 
-export async function deleteProduct(
-  id: string,
-) {
+export async function deleteProduct(id: string) {
   return throwIfError(
     await supabase
       .from('products')
       .delete()
-      .eq('id', id),
+      .eq('id', id)
+      .eq('shop_id', await getCurrentShopId()),
   )
+}
+
+export async function uploadProductImage(file: File): Promise<Attachment> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Veuillez choisir une image.')
+  }
+
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('Image maximum : 5 Mo.')
+  }
+
+  const uploaded = await uploadAttachment(file)
+
+  if (uploaded.type !== 'image') {
+    throw new Error('Le fichier doit être une image.')
+  }
+
+  return uploaded
+}
+
+
+export type MarketplaceProduct = {
+  id: string
+  shopId: string
+  shopName: string
+  shopSlug: string
+  shopPhone: string
+  name: string
+  description: string
+  price: number | null
+  currency: string
+  features: string
+  conditions: string
+  promotion: string
+  discount: string
+  orderConditions: string
+  deliveryConditions: string
+  images: Attachment[]
+}
+
+type MarketplaceProductRow = {
+  id: string
+  shop_id: string
+  shop_name: string
+  shop_slug: string | null
+  shop_phone: string | null
+  name: string
+  description: string | null
+  price: number | null
+  currency: string | null
+  features: string | null
+  conditions: string | null
+  promotion: string | null
+  discount: string | null
+  order_conditions: string | null
+  delivery_conditions: string | null
+  images?: Attachment[] | null
+}
+
+export async function getMarketplaceProducts() {
+  const data = throwIfError(
+    await supabase
+      .from('marketplace_products')
+      .select('*')
+      .order('created_at', { ascending: false }),
+  ) as MarketplaceProductRow[]
+
+  return data.map((row): MarketplaceProduct => ({
+    id: row.id,
+    shopId: row.shop_id,
+    shopName: row.shop_name,
+    shopSlug: row.shop_slug ?? '',
+    shopPhone: row.shop_phone ?? '',
+    name: row.name,
+    description: row.description ?? '',
+    price: row.price,
+    currency: row.currency ?? 'MGA',
+    features: row.features ?? '',
+    conditions: row.conditions ?? '',
+    promotion: row.promotion ?? '',
+    discount: row.discount ?? '',
+    orderConditions: row.order_conditions ?? '',
+    deliveryConditions: row.delivery_conditions ?? '',
+    images: Array.isArray(row.images) ? row.images : [],
+  }))
 }
 
 export type KnowledgeItem = {
@@ -2544,6 +2310,7 @@ export async function getKnowledgeBase() {
     await supabase
       .from('knowledge_base')
       .select('*')
+      .eq('shop_id', await getCurrentShopId())
       .order('updated_at', {
         ascending: false,
       }),
@@ -2622,6 +2389,7 @@ export async function getFaqs() {
       .select(
         'id, question, answer',
       )
+      .eq('shop_id', await getCurrentShopId())
       .order('sort_order', {
         ascending: true,
       }),
@@ -2899,15 +2667,16 @@ function mapAgentSettings(
   }
 }
 
-export async function getAgentSettings(): Promise<
-  AgentSettings | null
-> {
+export async function getAgentSettings(): Promise<AgentSettings | null> {
+  const shopId = await getCurrentShopId()
+
   const {
     data,
     error,
   } = await supabase
     .from('agent_settings')
     .select('*')
+    .eq('shop_id', shopId)
     .limit(1)
     .maybeSingle()
 
@@ -2916,9 +2685,7 @@ export async function getAgentSettings(): Promise<
   }
 
   return data
-    ? mapAgentSettings(
-        data as AgentSettingsRow,
-      )
+    ? mapAgentSettings(data as AgentSettingsRow)
     : null
 }
 
@@ -3423,21 +3190,36 @@ export async function generateAutoReply(
   message: string,
   clientId: string,
 ) {
+  const {
+    data: { session },
+    error: sessionError,
+  } = await supabase.auth.getSession()
+
+  if (sessionError || !session?.access_token) {
+    throw new Error(
+      'Votre session a expiré. Veuillez vous reconnecter.',
+    )
+  }
+
   const response = await fetch('/api/agent', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${session.access_token}`,
+    },
     body: JSON.stringify({ message, clientId }),
   })
 
   const data = await response.json()
 
   if (!response.ok || !data?.reply) {
-    throw new Error(data?.error ?? 'Reponse IA indisponible.')
+    throw new Error(
+      data?.error ?? 'Réponse IA indisponible.',
+    )
   }
 
   return data.reply
 }
-
 export async function submitPaymentReference(
   clientId: string,
   values: {
@@ -3612,10 +3394,46 @@ export async function endLiveSession(
   )
 }
 
-export async function getActiveLiveSession(): Promise<LiveSession | null> {
-  const shopId = await getViewerShopId()
+export async function getViewerShopIds(): Promise<string[]> {
+  const {
+    data: userData,
+    error: userError,
+  } = await supabase.auth.getUser()
 
-  if (!shopId) {
+  if (userError || !userData.user) {
+    return []
+  }
+
+  const userId = userData.user.id
+  const ids: string[] = []
+
+  const { data: ownedShop } = await supabase
+    .from('shops')
+    .select('id')
+    .eq('owner_id', userId)
+    .maybeSingle()
+
+  if (ownedShop?.id) {
+    ids.push(ownedShop.id)
+  }
+
+  const { data: clientRows } = await supabase
+    .from('clients')
+    .select('shop_id')
+    .eq('profile_id', userId)
+
+  for (const row of clientRows ?? []) {
+    if (row.shop_id && !ids.includes(row.shop_id)) {
+      ids.push(row.shop_id)
+    }
+  }
+
+  return ids
+}
+export async function getActiveLiveSession(): Promise<LiveSession | null> {
+  const shopIds = await getViewerShopIds()
+
+  if (shopIds.length === 0) {
     return null
   }
 
@@ -3624,7 +3442,7 @@ export async function getActiveLiveSession(): Promise<LiveSession | null> {
     .select(
       'id, shop_id, host_id, title, status, created_at, ended_at',
     )
-    .eq('shop_id', shopId)
+    .in('shop_id', shopIds)
     .eq('status', 'live')
     .order('created_at', {
       ascending: false,

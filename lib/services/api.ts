@@ -2055,6 +2055,8 @@ export async function saveBusinessInfo(
   )
 }
 
+
+
 export type Product = {
   id: string
   name: string
@@ -2068,6 +2070,7 @@ export type Product = {
   discount: string
   orderConditions: string
   deliveryConditions: string
+  images: Attachment[]
 }
 
 type ProductRow = {
@@ -2083,33 +2086,29 @@ type ProductRow = {
   discount: string | null
   order_conditions: string | null
   delivery_conditions: string | null
+  images?: Attachment[] | null
 }
 
-function mapProduct(
-  row: ProductRow,
-): Product {
+function mapProduct(row: ProductRow): Product {
   return {
     id: row.id,
     name: row.name,
-    description:
-      row.description ?? '',
+    description: row.description ?? '',
     price: row.price,
-    currency:
-      row.currency ?? 'MGA',
+    currency: row.currency ?? 'MGA',
     available: row.available,
-    features:
-      row.features ?? '',
-    conditions:
-      row.conditions ?? '',
-    promotion:
-      row.promotion ?? '',
-    discount:
-      row.discount ?? '',
-    orderConditions:
-      row.order_conditions ?? '',
-    deliveryConditions:
-      row.delivery_conditions ?? '',
+    features: row.features ?? '',
+    conditions: row.conditions ?? '',
+    promotion: row.promotion ?? '',
+    discount: row.discount ?? '',
+    orderConditions: row.order_conditions ?? '',
+    deliveryConditions: row.delivery_conditions ?? '',
+    images: Array.isArray(row.images) ? row.images : [],
   }
+}
+
+type ProductInput = Omit<Product, 'id' | 'images'> & {
+  images?: Attachment[]
 }
 
 export async function getProducts() {
@@ -2118,43 +2117,30 @@ export async function getProducts() {
       .from('products')
       .select('*')
       .eq('shop_id', await getCurrentShopId())
-      .order('sort_order', {
-        ascending: true,
-      }),
+      .order('sort_order', { ascending: true }),
   ) as ProductRow[]
 
   return data.map(mapProduct)
 }
 
-export async function createProduct(
-  values: Omit<Product, 'id'>,
-) {
+export async function createProduct(values: ProductInput) {
   const row = throwIfError(
     await supabase
       .from('products')
       .insert({
-        shop_id:
-          await getCurrentShopId(),
+        shop_id: await getCurrentShopId(),
         name: values.name,
-        description:
-          values.description,
+        description: values.description,
         price: values.price,
-        currency:
-          values.currency,
-        available:
-          values.available,
-        features:
-          values.features,
-        conditions:
-          values.conditions,
-        promotion:
-          values.promotion,
-        discount:
-          values.discount,
-        order_conditions:
-          values.orderConditions,
-        delivery_conditions:
-          values.deliveryConditions,
+        currency: values.currency,
+        available: values.available,
+        features: values.features,
+        conditions: values.conditions,
+        promotion: values.promotion,
+        discount: values.discount,
+        order_conditions: values.orderConditions,
+        delivery_conditions: values.deliveryConditions,
+        images: values.images ?? [],
       })
       .select()
       .single(),
@@ -2165,94 +2151,29 @@ export async function createProduct(
 
 export async function updateProduct(
   id: string,
-  values: Partial<
-    Omit<Product, 'id'>
-  >,
+  values: Partial<Omit<Product, 'id'>>,
 ) {
-  const payload: Record<
-    string,
-    unknown
-  > = {}
+  const payload: Record<string, unknown> = {}
 
-  if (values.name !== undefined) {
-    payload.name = values.name
-  }
-
-  if (
-    values.description !==
-    undefined
-  ) {
-    payload.description =
-      values.description
-  }
-
-  if (values.price !== undefined) {
-    payload.price = values.price
-  }
-
-  if (
-    values.currency !== undefined
-  ) {
-    payload.currency =
-      values.currency
-  }
-
-  if (
-    values.available !== undefined
-  ) {
-    payload.available =
-      values.available
-  }
-
-  if (
-    values.features !== undefined
-  ) {
-    payload.features =
-      values.features
-  }
-
-  if (
-    values.conditions !== undefined
-  ) {
-    payload.conditions =
-      values.conditions
-  }
-
-  if (
-    values.promotion !== undefined
-  ) {
-    payload.promotion =
-      values.promotion
-  }
-
-  if (
-    values.discount !== undefined
-  ) {
-    payload.discount =
-      values.discount
-  }
-
-  if (
-    values.orderConditions !==
-    undefined
-  ) {
-    payload.order_conditions =
-      values.orderConditions
-  }
-
-  if (
-    values.deliveryConditions !==
-    undefined
-  ) {
-    payload.delivery_conditions =
-      values.deliveryConditions
-  }
+  if (values.name !== undefined) payload.name = values.name
+  if (values.description !== undefined) payload.description = values.description
+  if (values.price !== undefined) payload.price = values.price
+  if (values.currency !== undefined) payload.currency = values.currency
+  if (values.available !== undefined) payload.available = values.available
+  if (values.features !== undefined) payload.features = values.features
+  if (values.conditions !== undefined) payload.conditions = values.conditions
+  if (values.promotion !== undefined) payload.promotion = values.promotion
+  if (values.discount !== undefined) payload.discount = values.discount
+  if (values.orderConditions !== undefined) payload.order_conditions = values.orderConditions
+  if (values.deliveryConditions !== undefined) payload.delivery_conditions = values.deliveryConditions
+  if (values.images !== undefined) payload.images = values.images
 
   const row = throwIfError(
     await supabase
       .from('products')
       .update(payload)
       .eq('id', id)
+      .eq('shop_id', await getCurrentShopId())
       .select()
       .single(),
   ) as ProductRow
@@ -2260,16 +2181,35 @@ export async function updateProduct(
   return mapProduct(row)
 }
 
-export async function deleteProduct(
-  id: string,
-) {
+export async function deleteProduct(id: string) {
   return throwIfError(
     await supabase
       .from('products')
       .delete()
-      .eq('id', id),
+      .eq('id', id)
+      .eq('shop_id', await getCurrentShopId()),
   )
 }
+
+export async function uploadProductImage(file: File): Promise<Attachment> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Veuillez choisir une image.')
+  }
+
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('Image maximum : 5 Mo.')
+  }
+
+  const uploaded = await uploadAttachment(file)
+
+  if (uploaded.type !== 'image') {
+    throw new Error('Le fichier doit être une image.')
+  }
+
+  return uploaded
+}
+
+
 export type MarketplaceProduct = {
   id: string
   shopId: string
@@ -2286,6 +2226,7 @@ export type MarketplaceProduct = {
   discount: string
   orderConditions: string
   deliveryConditions: string
+  images: Attachment[]
 }
 
 type MarketplaceProductRow = {
@@ -2304,6 +2245,7 @@ type MarketplaceProductRow = {
   discount: string | null
   order_conditions: string | null
   delivery_conditions: string | null
+  images?: Attachment[] | null
 }
 
 export async function getMarketplaceProducts() {
@@ -2311,40 +2253,28 @@ export async function getMarketplaceProducts() {
     await supabase
       .from('marketplace_products')
       .select('*')
-      .order('created_at', {
-        ascending: false,
-      }),
+      .order('created_at', { ascending: false }),
   ) as MarketplaceProductRow[]
 
-  return data.map(
-    (row): MarketplaceProduct => ({
-      id: row.id,
-      shopId: row.shop_id,
-      shopName: row.shop_name,
-      shopSlug: row.shop_slug ?? '',
-      shopPhone: row.shop_phone ?? '',
-      name: row.name,
-      description:
-        row.description ?? '',
-      price: row.price,
-      currency:
-        row.currency ?? 'MGA',
-      features:
-        row.features ?? '',
-      conditions:
-        row.conditions ?? '',
-      promotion:
-        row.promotion ?? '',
-      discount:
-        row.discount ?? '',
-      orderConditions:
-        row.order_conditions ?? '',
-      deliveryConditions:
-        row.delivery_conditions ?? '',
-    }),
-  )
+  return data.map((row): MarketplaceProduct => ({
+    id: row.id,
+    shopId: row.shop_id,
+    shopName: row.shop_name,
+    shopSlug: row.shop_slug ?? '',
+    shopPhone: row.shop_phone ?? '',
+    name: row.name,
+    description: row.description ?? '',
+    price: row.price,
+    currency: row.currency ?? 'MGA',
+    features: row.features ?? '',
+    conditions: row.conditions ?? '',
+    promotion: row.promotion ?? '',
+    discount: row.discount ?? '',
+    orderConditions: row.order_conditions ?? '',
+    deliveryConditions: row.delivery_conditions ?? '',
+    images: Array.isArray(row.images) ? row.images : [],
+  }))
 }
-
 
 export type KnowledgeItem = {
   id: string
@@ -3335,6 +3265,29 @@ export async function ownsShop(): Promise<boolean> {
   return (data?.length ?? 0) > 0
 }
 
+export async function getOwnedShopId(): Promise<string | null> {
+  const {
+    data: userData,
+    error: userError,
+  } = await supabase.auth.getUser()
+
+  if (userError || !userData.user) {
+    return null
+  }
+
+  const { data, error } = await supabase
+    .from('shops')
+    .select('id')
+    .eq('owner_id', userData.user.id)
+    .limit(1)
+
+  if (error) {
+    console.error('Erreur récupération boutique propriétaire:', error)
+    return null
+  }
+
+  return data?.[0]?.id ?? null
+}
 export type LiveSession = {
   id: string
   shopId: string
@@ -3537,4 +3490,282 @@ export async function getActiveLiveSession(): Promise<LiveSession | null> {
     createdAt: data.created_at,
     endedAt: data.ended_at,
   }
+}
+
+// ---------------------------------------------------------------------------
+// Messagerie privée acheteur <-> vendeur (boutiques)
+// ---------------------------------------------------------------------------
+
+export type ShopConversation = {
+  id: string
+  shopId: string
+  buyerId: string
+  createdAt: string
+  lastMessageAt: string
+}
+
+export type ShopMessage = {
+  id: string
+  conversationId: string
+  senderId: string
+  body: string
+  createdAt: string
+  readAt: string | null
+  deletedForEveryone: boolean
+}
+
+export type SellerConversationSummary = ShopConversation & {
+  buyerName: string
+  unreadCount: number
+}
+
+type ShopConversationRow = {
+  id: string
+  shop_id: string
+  buyer_id: string
+  created_at: string
+  last_message_at: string
+}
+
+type ShopMessageRow = {
+  id: string
+  conversation_id: string
+  sender_id: string
+  body: string
+  created_at: string
+  read_at: string | null
+  deleted_for_everyone_at: string | null
+}
+
+const SHOP_CONVERSATION_COLUMNS =
+  'id, shop_id, buyer_id, created_at, last_message_at'
+
+const SHOP_MESSAGE_COLUMNS =
+  'id, conversation_id, sender_id, body, created_at, read_at, deleted_for_everyone_at'
+
+function mapShopConversation(row: ShopConversationRow): ShopConversation {
+  return {
+    id: row.id,
+    shopId: row.shop_id,
+    buyerId: row.buyer_id,
+    createdAt: row.created_at,
+    lastMessageAt: row.last_message_at,
+  }
+}
+
+function mapShopMessage(row: ShopMessageRow): ShopMessage {
+  return {
+    id: row.id,
+    conversationId: row.conversation_id,
+    senderId: row.sender_id,
+    body: row.body,
+    createdAt: row.created_at,
+    readAt: row.read_at,
+    deletedForEveryone: row.deleted_for_everyone_at !== null,
+  }
+}
+
+async function getLoggedInUserId(): Promise<string> {
+  const { data, error } = await supabase.auth.getUser()
+
+  if (error) {
+    throw new Error(error.message)
+  }
+
+  if (!data.user) {
+    throw new Error('Vous devez être connecté pour effectuer cette action.')
+  }
+
+  return data.user.id
+}
+
+/**
+ * Côté acheteur : retrouve la conversation avec une boutique,
+ * ou la crée si elle n'existe pas encore.
+ * Un vendeur ne peut pas écrire à sa propre boutique (règle de la base).
+ */
+export async function getOrCreateShopConversation(
+  shopId: string,
+): Promise<ShopConversation> {
+  const userId = await getLoggedInUserId()
+
+  const { data: existing, error: existingError } = await supabase
+    .from('shop_conversations')
+    .select(SHOP_CONVERSATION_COLUMNS)
+    .eq('shop_id', shopId)
+    .eq('buyer_id', userId)
+    .limit(1)
+
+  if (existingError) {
+    throw new Error(
+      'Impossible de vérifier la conversation : ' + existingError.message,
+    )
+  }
+
+  if (existing && existing.length > 0) {
+    return mapShopConversation(existing[0] as ShopConversationRow)
+  }
+
+  const { data: created, error: createError } = await supabase
+    .from('shop_conversations')
+    .insert({
+      shop_id: shopId,
+      buyer_id: userId,
+    })
+    .select(SHOP_CONVERSATION_COLUMNS)
+    .single()
+
+  if (createError) {
+    throw new Error(
+      'Impossible de créer la conversation : ' + createError.message,
+    )
+  }
+
+  return mapShopConversation(created as ShopConversationRow)
+}
+
+/**
+ * Lit les messages d'une conversation, du plus ancien au plus récent.
+ * La base masque déjà les messages supprimés pour la personne connectée.
+ */
+export async function getShopMessages(
+  conversationId: string,
+): Promise<ShopMessage[]> {
+  const { data, error } = await supabase
+    .from('shop_messages')
+    .select(SHOP_MESSAGE_COLUMNS)
+    .eq('conversation_id', conversationId)
+    .order('created_at', { ascending: true })
+
+  if (error) {
+    throw new Error('Impossible de charger les messages : ' + error.message)
+  }
+
+  return ((data ?? []) as ShopMessageRow[]).map(mapShopMessage)
+}
+
+/**
+ * Envoie un message dans une conversation (acheteur ou vendeur).
+ */
+export async function sendShopMessage(
+  conversationId: string,
+  body: string,
+): Promise<ShopMessage> {
+  const text = body.trim()
+
+  if (!text) {
+    throw new Error('Le message est vide.')
+  }
+
+  const userId = await getLoggedInUserId()
+
+  const { data, error } = await supabase
+    .from('shop_messages')
+    .insert({
+      conversation_id: conversationId,
+      sender_id: userId,
+      body: text,
+    })
+    .select(SHOP_MESSAGE_COLUMNS)
+    .single()
+
+  if (error) {
+    throw new Error("Impossible d'envoyer le message : " + error.message)
+  }
+
+  // Mise à jour de la date du dernier message (sans bloquer si refusée).
+  await supabase
+    .from('shop_conversations')
+    .update({ last_message_at: new Date().toISOString() })
+    .eq('id', conversationId)
+
+  return mapShopMessage(data as ShopMessageRow)
+}
+
+/**
+ * Côté acheteur : liste de ses conversations, la plus récente en premier.
+ */
+export async function getBuyerShopConversations(): Promise<
+  ShopConversation[]
+> {
+  const userId = await getLoggedInUserId()
+
+  const { data, error } = await supabase
+    .from('shop_conversations')
+    .select(SHOP_CONVERSATION_COLUMNS)
+    .eq('buyer_id', userId)
+    .order('last_message_at', { ascending: false })
+
+  if (error) {
+    throw new Error('Impossible de charger vos conversations : ' + error.message)
+  }
+
+  return ((data ?? []) as ShopConversationRow[]).map(mapShopConversation)
+}
+
+/**
+ * Côté vendeur : conversations de sa boutique, avec le nom de l'acheteur
+ * et le nombre de messages non lus.
+ */
+export async function getSellerShopConversations(): Promise<
+  SellerConversationSummary[]
+> {
+  const userId = await getLoggedInUserId()
+  const shopId = await getOwnedShopId()
+
+  if (!shopId) {
+    return []
+  }
+
+  const { data, error } = await supabase
+    .from('shop_conversations')
+    .select(SHOP_CONVERSATION_COLUMNS)
+    .eq('shop_id', shopId)
+    .order('last_message_at', { ascending: false })
+
+  if (error) {
+    throw new Error('Impossible de charger les conversations : ' + error.message)
+  }
+
+  const conversations = ((data ?? []) as ShopConversationRow[]).map(
+    mapShopConversation,
+  )
+
+  if (conversations.length === 0) {
+    return []
+  }
+
+  const buyerIds = Array.from(new Set(conversations.map((c) => c.buyerId)))
+  const conversationIds = conversations.map((c) => c.id)
+
+  const { data: profileRows } = await supabase
+    .from('profiles')
+    .select('id, full_name')
+    .in('id', buyerIds)
+
+  const buyerNames = new Map<string, string>()
+
+  for (const profile of profileRows ?? []) {
+    buyerNames.set(profile.id as string, (profile.full_name as string) || '')
+  }
+
+  const { data: unreadRows } = await supabase
+    .from('shop_messages')
+    .select('conversation_id')
+    .in('conversation_id', conversationIds)
+    .is('read_at', null)
+    .neq('sender_id', userId)
+
+  const unreadByConversation = new Map<string, number>()
+
+  for (const row of unreadRows ?? []) {
+    const key = row.conversation_id as string
+    unreadByConversation.set(key, (unreadByConversation.get(key) ?? 0) + 1)
+  }
+
+  return conversations.map((conversation) => ({
+    ...conversation,
+    buyerName: buyerNames.get(conversation.buyerId) || 'Client',
+    unreadCount: unreadByConversation.get(conversation.id) ?? 0,
+  }))
 }

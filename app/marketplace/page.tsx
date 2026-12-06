@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { Loader2, Search } from 'lucide-react'
+import Link from 'next/link'
 
 import { BrandLogo } from '@/components/brand-logo'
 import { Badge } from '@/components/ui/badge'
@@ -207,8 +208,22 @@ export default function MarketplacePage() {
                     key={product.id}
                     className="flex flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground"
                   >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge>{product.shopName}</Badge>
+                   
+{product.images?.length ? (
+  <div className="grid grid-cols-2 gap-2">
+    {product.images.slice(0, 5).map((image, index) => (
+      <img
+        key={`${product.id}-${index}`}
+        src={image.url}
+        alt={`${product.name} - image ${index + 1}`}
+        className="h-36 w-full rounded-lg object-cover"
+        loading="lazy"
+      />
+    ))}
+  </div>
+) : null}
+ <div className="flex flex-wrap items-center gap-2">
+                      <Link href={'/boutique/' + product.shopId}><Badge>{product.shopName}</Badge></Link>
 
                       {product.promotion ? (
                         <Badge>{product.promotion}</Badge>
